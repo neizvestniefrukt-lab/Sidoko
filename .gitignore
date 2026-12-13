@@ -1,0 +1,5 @@
+*.exr
+*.blend
+*.blend1
+voxel_cinematic/out/
+__pycache__/
