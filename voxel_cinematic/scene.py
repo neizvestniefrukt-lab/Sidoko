@@ -19,6 +19,8 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "out"))
 ap.add_argument("--res", default="1280x720")
 ap.add_argument("--samples", type=int, default=64)
+ap.add_argument("--engine", choices=["cycles", "eevee"], default="cycles")
+ap.add_argument("--gpu", action="store_true", help="Cycles on the GPU (CUDA/OptiX/HIP/Metal)")
 args = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])
 os.makedirs(args.out, exist_ok=True)
 RX, RY = map(int, args.res.split("x"))
@@ -525,13 +527,47 @@ cam_d.dof.aperture_fstop = 2.0
 
 # ---------------------------------------------------------------- render settings
 r = scene.render
-r.engine = "CYCLES"
-scene.cycles.device = "CPU"
-scene.cycles.samples = args.samples
-scene.cycles.use_denoising = True
-scene.cycles.volume_step_rate = 4.0
-scene.cycles.max_bounces = 4
-scene.cycles.volume_bounces = 0
+if args.engine == "eevee":
+    # the engine id changed between Blender versions
+    for eid in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"):
+        try:
+            r.engine = eid
+            break
+        except TypeError:
+            pass
+    ee = scene.eevee
+    ee.taa_render_samples = args.samples
+    for attr, val in (("use_raytracing", True), ("use_shadows", True),
+                      ("use_volumetric_shadows", True), ("volumetric_end", 400.0),
+                      ("volumetric_tile_size", "4"), ("volumetric_samples", 128),
+                      ("use_gtao", True), ("shadow_ray_count", 2), ("shadow_step_count", 8)):
+        if hasattr(ee, attr):
+            try:
+                setattr(ee, attr, val)
+            except (TypeError, ValueError):
+                pass
+else:
+    r.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    if args.gpu:
+        prefs = bpy.context.preferences.addons["cycles"].preferences
+        for backend in ("OPTIX", "CUDA", "HIP", "METAL", "ONEAPI"):
+            try:
+                prefs.compute_device_type = backend
+                prefs.get_devices()
+                if any(d.type == backend for d in prefs.devices):
+                    for d in prefs.devices:
+                        d.use = d.type == backend
+                    scene.cycles.device = "GPU"
+                    print("Cycles GPU:", backend)
+                    break
+            except TypeError:
+                pass
+    scene.cycles.samples = args.samples
+    scene.cycles.use_denoising = True
+    scene.cycles.volume_step_rate = 4.0
+    scene.cycles.max_bounces = 4
+    scene.cycles.volume_bounces = 0
 r.resolution_x, r.resolution_y = RX, RY
 r.resolution_percentage = 100
 r.film_transparent = False

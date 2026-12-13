@@ -1,14 +1,49 @@
 """Cinematic post for raw.exr: bloom, filmic tonemap, split-tone grade,
-chromatic aberration, vignette, grain.  python post.py IN.exr OUT.png
+chromatic aberration, vignette, grain. Needs only bpy + numpy, so it runs
+inside Blender itself:
+
+    blender -b -P post.py -- IN.exr OUT.png
+    python post.py IN.exr OUT.png          (with the bpy module)
 """
 import sys
 
 import bpy
 import numpy as np
-from PIL import Image
-from scipy.ndimage import gaussian_filter, map_coordinates
 
-src, dst = sys.argv[1], sys.argv[2]
+argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
+src, dst = argv[0], argv[1]
+
+
+def gaussian_filter(a, sigma):
+    """Gaussian blur over the first two axes via FFT, reflect-padded."""
+    sy, sx = sigma[0], sigma[1]
+    h, w = a.shape[:2]
+    py, px = min(int(3 * sy) + 1, h - 1), min(int(3 * sx) + 1, w - 1)
+    pad = [(py, py), (px, px)] + [(0, 0)] * (a.ndim - 2)
+    b = np.pad(a, pad, mode="reflect")
+    H, W = b.shape[:2]
+    fy = np.fft.fftfreq(H)[:, None]
+    fx = np.fft.rfftfreq(W)[None, :]
+    g = np.exp(-2 * np.pi ** 2 * ((sy * fy) ** 2 + (sx * fx) ** 2))
+    if a.ndim == 3:
+        g = g[..., None]
+    out = np.fft.irfft2(np.fft.rfft2(b, axes=(0, 1)) * g, s=(H, W), axes=(0, 1))
+    return out[py:py + h, px:px + w]
+
+
+def map_coordinates(ch, coords, order=1, mode="nearest"):
+    """Bilinear sample of a 2-D array at (y, x) coordinate arrays."""
+    y, x = coords
+    h, w = ch.shape
+    y = np.clip(y, 0, h - 1)
+    x = np.clip(x, 0, w - 1)
+    y0, x0 = np.floor(y).astype(int), np.floor(x).astype(int)
+    y1, x1 = np.minimum(y0 + 1, h - 1), np.minimum(x0 + 1, w - 1)
+    fy, fx = y - y0, x - x0
+    top = ch[y0, x0] * (1 - fx) + ch[y0, x1] * fx
+    bot = ch[y1, x0] * (1 - fx) + ch[y1, x1] * fx
+    return top * (1 - fy) + bot * fy
+
 img = bpy.data.images.load(src)
 w, h = img.size
 px = np.empty(w * h * 4, np.float32)
@@ -64,5 +99,11 @@ rgb = np.where(rgb <= 0.0031308, 12.92 * rgb, 1.055 * np.power(np.clip(rgb, 0, 1
 grain = np.random.default_rng(1).normal(0, 0.018, (h, w, 1))
 rgb = np.clip(rgb + grain * (0.6 + 0.4 * (1 - rgb)), 0, 1)
 
-Image.fromarray((rgb * 255 + 0.5).astype(np.uint8)).save(dst)
+outimg = bpy.data.images.new("graded", w, h, alpha=False)
+rgba = np.ones((h, w, 4), np.float32)
+rgba[..., :3] = rgb[::-1]  # bpy stores the bottom row first
+outimg.pixels.foreach_set(rgba.ravel())
+outimg.filepath_raw = dst
+outimg.file_format = "PNG"
+outimg.save()
 print("saved", dst)
