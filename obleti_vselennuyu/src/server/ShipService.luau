@@ -262,7 +262,31 @@ local function makePlan(session)
 		add(rnd:NextNumber() < 0.55 and "b" or "k", t, rnd:NextNumber(-W, W), rnd:NextNumber(-H, H), 1)
 		t += rnd:NextNumber(9, 16)
 	end
-	return duration, list
+	-- чёрные дыры: равномерно по маршруту, не в самом начале и не в конце
+	local routeIndex = data.planet
+	local holes = Config.BlackHoles.perRoute[routeIndex] or 0
+	if routeIndex < Config.BlackHoles.fromRoute then
+		holes = 0
+	end
+	for i = 1, holes do
+		local ht = 6 + (duration - 10) * (i / (holes + 1)) + rnd:NextNumber(-2, 2)
+		add("h", ht, rnd:NextNumber(-W * 0.6, W * 0.6), rnd:NextNumber(-H * 0.6, H * 0.6), 1)
+	end
+	-- метеоритные дожди: короткие очереди быстрых горящих камней
+	local showers = {}
+	local M = Config.FlightMeteors
+	local count = routeIndex >= M.fromRoute and (M.showersPerRoute[routeIndex] or 0) or 0
+	for i = 1, count do
+		local start = 5 + (duration - 10) * ((i - 0.5) / count) + rnd:NextNumber(-1.5, 1.5)
+		table.insert(showers, start)
+		local fromLeft = rnd:NextNumber() < 0.5
+		for _ = 1, M.perShower do
+			local mt = start + rnd:NextNumber(0, M.showerLength)
+			add("m", mt, rnd:NextNumber(-W, W), rnd:NextNumber(-H, H), rnd:NextNumber(0.6, 1.1))
+			list[#list].dir = fromLeft and 1 or -1 -- с какой стороны летят (только для картинки)
+		end
+	end
+	return duration, list, showers
 end
 
 local function endFlight(session, success: boolean)
@@ -329,7 +353,7 @@ local function launch(player: Player)
 
 	local fromCFrame = WorldService.shipCFrame(data.planet, session.slot)
 	local cutscene = data.planet == 1 and Config.Flight.cutsceneEarth or Config.Flight.cutsceneOther
-	local duration, list = makePlan(session)
+	local duration, list, showers = makePlan(session)
 	local objects = {}
 	for _, obj in list do
 		objects[obj.id] = obj
@@ -358,6 +382,7 @@ local function launch(player: Player)
 		durability = data.durability,
 		maxDurability = maxDur,
 		objects = list,
+		showers = showers,
 		crystalValue = Config.Planets[data.planet].value,
 	})
 	ShipService.removeShip(player)
@@ -388,13 +413,25 @@ local function report(player: Player, kind: any, id: any)
 	local data = session.data
 	local maxDur = Formulas.maxDurability(data.upgrades)
 	local value = Config.Planets[flight.from].value
-	if kind == "hit" and obj.k == "a" then
-		local damage = Config.Flight.hitDamage * flight.difficulty * obj.s * Formulas.shieldFactor(data.upgrades)
+	local function hurt(damage: number)
 		data.durability = math.max(0, data.durability - damage)
 		Remotes.Durability:FireClient(player, data.durability, maxDur, -damage)
 		if data.durability <= 0 then
 			endFlight(session, false)
 		end
+	end
+	local shield = Formulas.shieldFactor(data.upgrades)
+	if kind == "hit" and obj.k == "a" then
+		hurt(Config.Flight.hitDamage * flight.difficulty * obj.s * shield)
+	elseif kind == "hit" and obj.k == "m" then
+		hurt(Config.Flight.hitDamage * Config.FlightMeteors.damage * flight.difficulty * obj.s * shield)
+	elseif kind == "hit" and obj.k == "h" then
+		hurt(maxDur * Config.BlackHoles.damage * shield)
+		StateService.notify(player, "🕳 Корабль затянуло в чёрную дыру!", "error")
+	elseif kind == "sling" and obj.k == "h" then
+		local bonus = value * Config.BlackHoles.slingReward
+		flight.loot += bonus
+		StateService.notify(player, ("🌀 Гравитационная праща! +%d 💎"):format(math.floor(bonus * StateService.multiplier(session))), "success")
 	elseif kind == "collect" then
 		if obj.k == "c" then
 			flight.loot += value

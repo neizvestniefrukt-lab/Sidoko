@@ -200,7 +200,7 @@ local function buildLane(folder: Folder, plan)
 	planet.CanCollide = false
 	planet.CanQuery = false
 	planet.Material = Enum.Material.SmoothPlastic
-	planet.Color = dest.ground
+	planet.Color = dest.id == "ton618" and Color3.new(0, 0, 0) or dest.ground
 	planet.Size = Vector3.one * 60
 	planet.Position = LANE + Vector3.new(60, 30, -2400)
 	planet.Parent = folder
@@ -210,8 +210,8 @@ local function buildLane(folder: Folder, plan)
 	glow.CanCollide = false
 	glow.CanQuery = false
 	glow.Material = Enum.Material.Neon
-	glow.Color = dest.accent
-	glow.Transparency = 0.85
+	glow.Color = dest.id == "ton618" and Color3.fromRGB(255, 140, 50) or dest.accent
+	glow.Transparency = dest.id == "ton618" and 0.55 or 0.85
 	glow.Size = Vector3.one * 66
 	glow.Position = planet.Position
 	glow.Parent = folder
@@ -254,6 +254,10 @@ local function spawnObject(folder: Folder, obj)
 		light.Color = Color3.fromRGB(80, 220, 255)
 		light.Range = 14
 		light.Parent = model.PrimaryPart
+	elseif obj.k == "h" then
+		model = Models.blackHole(Config.BlackHoles.horizon)
+	elseif obj.k == "m" then
+		model = Models.meteor(obj.s)
 	else
 		model = Models.prop("RepairKit", { scale = 1.4 })
 	end
@@ -291,13 +295,16 @@ local function runLane(plan, folder: Folder)
 		return a.t < b.t
 	end)
 	local nextIndex = 1
-	local live: { [number]: { obj: any, model: Model, done: boolean, spin: Vector3 } } = {}
+	local live: { [number]: any } = {}
 	local pos = Vector2.new(0, 0)
 	local vel = Vector2.new(0, 0)
 	local shake = 0
 	local loot = 0
 	local ctl = controls()
 	local startTime = current.startTime
+	local BH = Config.BlackHoles
+	local FM = Config.FlightMeteors
+	local announced = {}
 
 	ui.flightHint(true)
 	while current and not current.ended do
@@ -312,6 +319,29 @@ local function runLane(plan, folder: Folder)
 		end
 		vel = vel:Lerp(input * 42, math.min(1, dt * 8))
 		pos += vel * dt
+		-- притяжение чёрных дыр
+		for _, entry in live do
+			local obj = entry.obj
+			if obj.k == "h" and not entry.hit then
+				local z = -(obj.t - elapsed) * V
+				local d = Vector3.new(obj.x - pos.X, obj.y - pos.Y, z)
+				local dist = d.Magnitude
+				if dist < BH.pullRadius then
+					local flat = Vector2.new(d.X, d.Y)
+					if flat.Magnitude > 0.05 then
+						pos += flat.Unit * BH.pullStrength * (1 - dist / BH.pullRadius) * dt
+					end
+					shake = math.max(shake, 0.5 * (1 - dist / BH.pullRadius))
+				end
+			end
+		end
+		-- предупреждения
+		for i, start in plan.showers or {} do
+			if not announced["s" .. i] and elapsed > start - 1.5 then
+				announced["s" .. i] = true
+				ui.bigText("☄ МЕТЕОРИТЫ!")
+			end
+		end
 		pos = Vector2.new(math.clamp(pos.X, -W, W), math.clamp(pos.Y, -H, H))
 		local shipCF = CFrame.new(LANE + Vector3.new(pos.X, pos.Y, 0)) * CFrame.Angles(vel.Y * 0.008, 0, -vel.X * 0.012)
 		ship:PivotTo(shipCF)
@@ -347,7 +377,52 @@ local function runLane(plan, folder: Folder)
 			local objPos = LANE + Vector3.new(obj.x, obj.y, z)
 			if not entry.done then
 				local shipPos = shipCF.Position
-				if obj.k == "a" then
+				if obj.k == "h" then
+					if not announced["h" .. id] then
+						announced["h" .. id] = true
+						ui.bigText("🕳 ЧЁРНАЯ ДЫРА!")
+					end
+					entry.model:PivotTo(CFrame.new(objPos) * CFrame.Angles(0, elapsed * 0.7, 0))
+					local d = (objPos - shipPos).Magnitude
+					entry.minDist = math.min(entry.minDist or math.huge, d)
+					if not entry.hit and d < BH.horizon + SHIP_RADIUS * 0.6 then
+						entry.hit = true
+						Remotes.FlightReport:FireServer("hit", id)
+						shake = 2.5
+						ui.flightFlash(Color3.fromRGB(140, 60, 255))
+						Sounds.play("Hit", 0.9, 0.6)
+						pos = Vector2.new(obj.x, obj.y) + Vector2.new(math.random() - 0.5, math.random() - 0.5) * 30
+					elseif not entry.hit and not entry.slung and z > BH.pullRadius and entry.minDist < BH.pullRadius then
+						entry.slung = true
+						Remotes.FlightReport:FireServer("sling", id)
+						ui.flightFlash(Color3.fromRGB(255, 220, 80))
+						loot += plan.crystalValue * BH.slingReward
+						ui.flightLoot(loot)
+					end
+					if z > 120 then
+						entry.done = true
+						entry.model:Destroy()
+					end
+				elseif obj.k == "m" then
+					-- летит быстрее и наискосок, но мимо корабля проходит ровно во время obj.t
+					local ahead = obj.t - elapsed
+					local mz = -ahead * V * FM.speedMult
+					local mpos = LANE + Vector3.new(obj.x + (obj.dir or 1) * ahead * 30, obj.y + ahead * 14, mz)
+					entry.model:PivotTo(CFrame.lookAt(mpos, mpos + Vector3.new(-(obj.dir or 1) * 30, -14, V * FM.speedMult)))
+					local radius = 1.8 * obj.s + SHIP_RADIUS
+					if math.abs(mz) < radius + 2 and (Vector2.new(obj.x, obj.y) - pos).Magnitude < radius then
+						entry.done = true
+						Remotes.FlightReport:FireServer("hit", id)
+						explodeAt(mpos, Color3.fromRGB(255, 120, 40))
+						entry.model:Destroy()
+						shake = 1.2
+						ui.flightFlash(Color3.fromRGB(255, 90, 40))
+						Sounds.play("Hit", 0.6, 1.2)
+					elseif mz > 40 then
+						entry.done = true
+						entry.model:Destroy()
+					end
+				elseif obj.k == "a" then
 					entry.model:PivotTo(CFrame.new(objPos) * CFrame.Angles(elapsed * entry.spin.X, elapsed * entry.spin.Y, elapsed * entry.spin.Z))
 					local radius = 2.7 * obj.s + SHIP_RADIUS
 					if math.abs(z) < radius and (Vector2.new(obj.x, obj.y) - pos).Magnitude < radius then
@@ -381,7 +456,7 @@ local function runLane(plan, folder: Folder)
 						end
 					end
 				end
-				if z > 40 and not entry.done then
+				if z > 40 and not entry.done and obj.k ~= "h" and obj.k ~= "m" then
 					entry.done = true
 					entry.model:Destroy()
 				end

@@ -6,6 +6,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
+local Models = require(Shared.Models)
 
 local Environment = {}
 
@@ -80,9 +81,26 @@ local function buildSky(index: number)
 			r.Parent = folder
 		end
 	end
+	-- сверхмассивная чёрная дыра TON 618: видна с предпоследней планеты и висит над головой на последней
+	local function blackHole(offset: Vector3, horizon: number)
+		local hole = Models.blackHole(horizon)
+		hole:PivotTo(CFrame.new(center + offset) * CFrame.Angles(0.45, 0.3, 0.2))
+		for _, p in hole:GetDescendants() do
+			if p:IsA("BasePart") then
+				p.CastShadow = false
+				p.CanQuery = false
+			end
+		end
+		hole.Parent = folder
+	end
 	local nextPlanet = Config.Planets[index + 1]
-	if nextPlanet then
+	if nextPlanet and nextPlanet.id == "ton618" then
+		blackHole(Vector3.new(700, 420, -1100), 160)
+	elseif nextPlanet then
 		body(nextPlanet, Vector3.new(700, 420, -1100), 420, index % 2 == 0)
+	end
+	if Config.Planets[index].id == "ton618" then
+		blackHole(Vector3.new(200, 650, -900), 220)
 	end
 	local prevPlanet = Config.Planets[index - 1]
 	if prevPlanet then

@@ -242,7 +242,7 @@ local function buildPlanet(index: number, planet)
 		Material = Enum.Material.Neon,
 		CanCollide = false,
 	})
-	local title = ("%s\nпланета %d из %d"):format(planet.name, index, #Config.Planets)
+	local title = ("%s\n%s · %d из %d"):format(planet.name, planet.kind or "", index, #Config.Planets)
 	for k = 0, 3 do
 		local dir = CFrame.Angles(0, k * math.pi / 2, 0)
 		sign(model, CFrame.new(center) * dir * CFrame.new(0, 14, -8), Vector2.new(18, 7), title, planet.accent)

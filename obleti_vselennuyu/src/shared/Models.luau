@@ -484,6 +484,105 @@ function Models.prop(name: string, opts: { color: Color3?, material: Enum.Materi
 	return model
 end
 
+---------------------------------------------------------------- чёрная дыра и метеориты
+-- Чёрная дыра: горизонт событий, светящееся фотонное кольцо и аккреционный диск.
+-- Диски лежат в отдельной модели "Disk", клиент её вращает.
+function Models.blackHole(horizon: number): Model
+	local model = Instance.new("Model")
+	model.Name = "BlackHole"
+	local core = ball(model, Vector3.zero, horizon * 2, Color3.new(0, 0, 0))
+	core.Name = "Horizon"
+	core.Reflectance = 0
+	core.CastShadow = false
+	local ring = ball(model, Vector3.zero, horizon * 2.25, Color3.fromRGB(255, 225, 170), Enum.Material.Neon)
+	ring.Transparency = 0.72
+	ring.CastShadow = false
+	local disk = Instance.new("Model")
+	disk.Name = "Disk"
+	disk.Parent = model
+	local tilt = CFrame.Angles(math.rad(70), 0, math.rad(12))
+	local layers = {
+		{ 4.6, Color3.fromRGB(255, 200, 120), 0.25 },
+		{ 6.4, Color3.fromRGB(255, 110, 40), 0.45 },
+		{ 8.6, Color3.fromRGB(150, 70, 255), 0.7 },
+	}
+	for i, layer in layers do
+		local d = part(disk, "Part", {
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.25 + i * 0.05, horizon * layer[1], horizon * layer[1]),
+			CFrame = tilt * CFrame.Angles(0, 0, math.pi / 2),
+			Color = layer[2],
+			Material = Enum.Material.Neon,
+			Transparency = layer[3],
+			CastShadow = false,
+		})
+		d.Name = "Layer" .. i
+	end
+	-- горизонт перекрывает середину диска
+	local shadow = ball(model, Vector3.zero, horizon * 2.02, Color3.new(0, 0, 0))
+	shadow.CastShadow = false
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 150, 70)
+	light.Range = horizon * 10
+	light.Brightness = 2
+	light.Parent = ring
+	model.PrimaryPart = core
+	for _, p in model:GetDescendants() do
+		if p:IsA("BasePart") then
+			p.CanQuery = false
+		end
+	end
+	return model
+end
+
+-- Горящий метеорит. Летит "носом" (-Z) по ходу движения, хвост огня тянется назад.
+function Models.meteor(scale: number?): Model
+	local model = Models.prop("Asteroid_" .. math.random(1, 3), {
+		color = Color3.fromRGB(70, 45, 35),
+		material = Enum.Material.Basalt,
+		scale = (scale or 1) * 0.6,
+	})
+	model.Name = "Meteor"
+	local root = model.PrimaryPart :: BasePart
+	local _, size = model:GetBoundingBox()
+	local glow = ball(model, root.CFrame.Position, size.X * 0.8, Color3.fromRGB(255, 120, 30), Enum.Material.Neon)
+	glow.Transparency = 0.45
+	glow.CastShadow = false
+	local att = Instance.new("Attachment")
+	att.Parent = root
+	local fire = Instance.new("ParticleEmitter")
+	fire.Name = "Trail"
+	fire.EmissionDirection = Enum.NormalId.Back
+	fire.Rate = 70
+	fire.Lifetime = NumberRange.new(0.3, 0.6)
+	fire.Speed = NumberRange.new(10, 18)
+	fire.SpreadAngle = Vector2.new(10, 10)
+	fire.LightEmission = 1
+	fire.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, size.X * 0.9), NumberSequenceKeypoint.new(1, 0) })
+	fire.Color = ColorSequence.new(Color3.fromRGB(255, 230, 140), Color3.fromRGB(255, 70, 20))
+	fire.Parent = att
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 140, 50)
+	light.Range = 14
+	light.Brightness = 2
+	light.Parent = root
+	return model
+end
+
+-- Остывающий осколок метеорита на земле
+function Models.meteorChunk(): Model
+	local model = Models.prop("Rock_1", { color = Color3.fromRGB(55, 40, 35), material = Enum.Material.Basalt, scale = 0.3 })
+	model.Name = "MeteorChunk"
+	local root = model.PrimaryPart :: BasePart
+	local core = ball(model, root.CFrame.Position, 1.6, Color3.fromRGB(255, 110, 30), Enum.Material.Neon)
+	core.CastShadow = false
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 120, 40)
+	light.Range = 10
+	light.Parent = core
+	return model
+end
+
 -- Высота модели (чтобы ставить предметы на землю)
 function Models.height(model: Model): number
 	local _, size = model:GetBoundingBox()

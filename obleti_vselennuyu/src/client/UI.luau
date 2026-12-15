@@ -675,7 +675,7 @@ local function refreshHud()
 	end
 	refs.crystals.Text = "💎 " .. Formulas.formatNumber(state.crystals)
 	local planet = Config.Planets[state.planet]
-	refs.planet.Text = ("🪐 %s (%d/%d)"):format(planet.name, state.planet, #Config.Planets)
+	refs.planet.Text = ("🪐 %s (%d/%d) · %s"):format(planet.name, state.planet, #Config.Planets, planet.kind or "")
 	refs.galaxy.Text = ("🌌 Галактика %d · доход x%.2g"):format(state.galaxy + 1, state.multiplier)
 
 	local ratio = state.durability / state.maxDurability

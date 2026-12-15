@@ -33,13 +33,20 @@ type AlienState = {
 	offset: Vector3,
 	phase: number,
 	bar: Frame?,
+	-- только у метеоритов
+	meteor: boolean?,
+	fallFrom: Vector3?,
+	fallTo: Vector3?,
+	fallStart: number?,
 }
 
 local aliens: { [number]: AlienState } = {}
 local nextId = 0
-local waves: { [Player]: { nextAt: number, index: number, planet: number } } = {}
+local waves: { [Player]: { nextAt: number, index: number, planet: number, meteorAt: number } } = {}
 local turrets: { [Player]: { key: string, list: { { model: Model, head: Model?, nextShot: number } } } } = {}
 local rnd = Random.new()
+local impact: (any, any, CFrame) -> ()
+local meteorShower: (any) -> ()
 
 ---------------------------------------------------------------- создание и удаление
 local function addHealthBar(model: Model): Frame
@@ -169,7 +176,9 @@ local function kill(alien: AlienState, killer: Player?)
 	local killerSession = killer and DataService.get(killer)
 	if killerSession then
 		credited = StateService.reward(killerSession, alien.drop)
-		killerSession.data.stats.aliens += 1
+		if not alien.meteor then
+			killerSession.data.stats.aliens += 1
+		end
 	end
 	Remotes.AlienDied:FireAllClients(pos, alien.def.color, killer and killer.UserId or 0, credited, alien.weight > 1)
 	remove(alien.id)
@@ -327,6 +336,125 @@ local function giveBlaster(player: Player, character: Model)
 	humanoid:EquipTool(tool)
 end
 
+---------------------------------------------------------------- метеориты на планете
+local chunksFolder: Folder
+
+local function spawnChunk(at: Vector3, value: number)
+	local chunk = Models.meteorChunk()
+	local h = Models.height(chunk)
+	chunk:PivotTo(CFrame.new(at + Vector3.new(0, h / 2 - 0.3, 0)) * CFrame.Angles(0, rnd:NextNumber(0, 6), 0))
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = "Подобрать"
+	prompt.ObjectText = "Осколок метеорита"
+	prompt.HoldDuration = 0.3
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = chunk.PrimaryPart
+	local taken = false
+	prompt.Triggered:Connect(function(player)
+		local session = DataService.get(player)
+		if taken or not session then
+			return
+		end
+		taken = true
+		local got = StateService.reward(session, Config.PlanetMeteors.chunkReward * value)
+		Remotes.AlienDied:FireAllClients(chunk:GetPivot().Position, Color3.fromRGB(255, 140, 50), player.UserId, got, false)
+		chunk:Destroy()
+	end)
+	chunk.Parent = chunksFolder
+	task.delay(Config.PlanetMeteors.chunkLifetime, function()
+		if chunk.Parent then
+			chunk:Destroy()
+		end
+	end)
+end
+
+-- Метеорит долетел до земли
+impact = function(a: AlienState, session, shipCF: CFrame)
+	local at = a.fallTo :: Vector3
+	local M = Config.PlanetMeteors
+	local value = Config.Planets[a.planet].value
+	Remotes.AlienDied:FireAllClients(at, Color3.fromRGB(255, 120, 40), 0, 0, true)
+	if (shipCF.Position - at).Magnitude < M.hitRadius then
+		local data = session.data
+		local maxDur = Formulas.maxDurability(data.upgrades)
+		data.durability = math.max(maxDur * 0.05, data.durability - maxDur * M.shipDamage * Formulas.shieldFactor(data.upgrades))
+		StateService.notify(session.player, "☄ Метеорит попал в корабль! Ремонту прибавилось работы", "warn")
+		StateService.markDirty(session)
+	end
+	spawnChunk(at, value)
+	remove(a.id)
+end
+
+meteorShower = function(session)
+	local ship = ShipService.getShip(session.player)
+	if not ship then
+		return
+	end
+	local M = Config.PlanetMeteors
+	local data = session.data
+	local value = Config.Planets[data.planet].value
+	local pad = WorldService.padCFrame(data.planet, session.slot)
+	local ground = pad.Position.Y
+	StateService.notify(session.player, "☄ Метеоритный дождь! Сбивай метеориты, пока они не упали на корабль", "warn")
+	local count = rnd:NextInteger(M.count[1], M.count[2])
+	local side = rnd:NextNumber(0, math.pi * 2)
+	for i = 1, count do
+		task.delay((i - 1) * 0.55, function()
+			if session.flight or session.player.Parent ~= Players or session.data.planet ~= data.planet then
+				return
+			end
+			local shipPos = ship:GetPivot().Position
+			local to
+			if rnd:NextNumber() < 0.35 then
+				to = shipPos + Vector3.new(rnd:NextNumber(-5, 5), 0, rnd:NextNumber(-5, 5))
+			else
+				local ang = rnd:NextNumber(0, math.pi * 2)
+				local dist = rnd:NextNumber(12, 45)
+				to = pad.Position + Vector3.new(math.cos(ang) * dist, 0, math.sin(ang) * dist)
+			end
+			to = Vector3.new(to.X, ground, to.Z)
+			local dir = Vector3.new(math.cos(side), 0, math.sin(side))
+			local from = to + dir * rnd:NextNumber(50, 80) + Vector3.new(0, rnd:NextNumber(90, 120), 0)
+			nextId += 1
+			local id = nextId
+			local model = Models.meteor(rnd:NextNumber(0.8, 1.3))
+			model:SetAttribute("AlienId", id)
+			model:SetAttribute("Owner", session.player.UserId)
+			model:SetAttribute("Meteor", true)
+			for _, p in model:GetDescendants() do
+				if p:IsA("BasePart") then
+					p.CanQuery = true
+				end
+			end
+			model:PivotTo(CFrame.lookAt(from, to))
+			model.Parent = Workspace.Aliens
+			local meteor: AlienState = {
+				id = id,
+				model = model,
+				owner = session.player,
+				planet = data.planet,
+				def = { color = Color3.fromRGB(255, 130, 40) },
+				hp = M.hp * (1 + Config.Waves.hpPerGalaxy * data.galaxy),
+				maxHp = M.hp * (1 + Config.Waves.hpPerGalaxy * data.galaxy),
+				weight = 0,
+				speed = 0,
+				drop = M.shootReward * value,
+				attached = false,
+				offset = Vector3.zero,
+				phase = 0,
+				bar = nil,
+				meteor = true,
+				fallFrom = from,
+				fallTo = to,
+				fallStart = os.clock(),
+			}
+			meteor.bar = addHealthBar(model)
+			aliens[id] = meteor
+		end)
+	end
+end
+
 ---------------------------------------------------------------- цикл
 local function tick(dt: number)
 	local now = os.clock()
@@ -340,6 +468,17 @@ local function tick(dt: number)
 			continue
 		end
 		local shipCF = ship:GetPivot()
+		if a.meteor then
+			local fallFrom, fallTo = a.fallFrom :: Vector3, a.fallTo :: Vector3
+			local p = (now - (a.fallStart :: number)) / Config.PlanetMeteors.fallTime
+			if p >= 1 then
+				impact(a, session, shipCF)
+			else
+				local pos = fallFrom:Lerp(fallTo, p * p) -- разгоняется к земле
+				a.model:PivotTo(CFrame.lookAt(pos, fallTo) * CFrame.Angles(0, 0, now * 4))
+			end
+			continue
+		end
 		local target = shipCF:PointToWorldSpace(a.offset)
 		local pos = a.model:GetPivot().Position
 		if not a.attached then
@@ -377,11 +516,25 @@ local function tick(dt: number)
 		-- волны
 		local state = waves[player]
 		if not state or state.planet ~= session.data.planet or session.flight then
-			state = { nextAt = now + Config.Waves.firstDelay, index = 0, planet = session.data.planet }
+			state = {
+				nextAt = now + Config.Waves.firstDelay,
+				index = 0,
+				planet = session.data.planet,
+				meteorAt = now + rnd:NextNumber(Config.PlanetMeteors.firstDelay[1], Config.PlanetMeteors.firstDelay[2]),
+			}
 			waves[player] = state
-		elseif now >= state.nextAt then
-			state.nextAt = now + Config.Waves.interval
-			spawnWave(session, state)
+		else
+			if now >= state.nextAt then
+				state.nextAt = now + Config.Waves.interval
+				spawnWave(session, state)
+			end
+			if now >= state.meteorAt then
+				local M = Config.PlanetMeteors
+				state.meteorAt = now + rnd:NextNumber(M.interval[1], M.interval[2])
+				if session.data.planet >= M.fromPlanet then
+					meteorShower(session)
+				end
+			end
 		end
 
 		rebuildTurrets(session)
@@ -390,6 +543,9 @@ local function tick(dt: number)
 end
 
 function AlienService.start()
+	chunksFolder = Instance.new("Folder")
+	chunksFolder.Name = "Meteorites"
+	chunksFolder.Parent = Workspace
 	Remotes.Fire.OnServerEvent:Connect(onFire)
 
 	DataService.onLoaded(function(session)

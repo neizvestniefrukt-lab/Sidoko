@@ -65,7 +65,7 @@ local function rebirth(player: Player)
 	end
 	local data = session.data
 	if data.planet < #Config.Planets then
-		StateService.notify(player, "Сначала долети до Ядра галактики", "warn")
+		StateService.notify(player, "Сначала долети до TON 618", "warn")
 		return
 	end
 	data.galaxy += 1

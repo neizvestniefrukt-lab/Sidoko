@@ -24,45 +24,49 @@ export type Planet = {
 	ambient: Color3,
 	atmosphere: Color3,
 	haze: number,
+	kind: string, -- подпись под названием
 }
 
 Config.Planets = {
 	{
-		id = "earth", name = "Земля", ground = Color3.fromRGB(96, 168, 82), material = Enum.Material.Grass,
+		id = "earth", name = "Земля", kind = "Дом, точка старта", ground = Color3.fromRGB(96, 168, 82), material = Enum.Material.Grass,
 		accent = Color3.fromRGB(255, 140, 40), decor = "earth", alien = nil, value = 1,
 		clockTime = 14.5, ambient = Color3.fromRGB(110, 120, 140), atmosphere = Color3.fromRGB(170, 200, 255), haze = 1,
 	},
 	{
-		id = "kriona", name = "Криона", ground = Color3.fromRGB(205, 232, 255), material = Enum.Material.Snow,
+		id = "lhs1140b", name = "LHS 1140 b", kind = "Ледяная суперземля", ground = Color3.fromRGB(205, 232, 255), material = Enum.Material.Snow,
 		accent = Color3.fromRGB(120, 220, 255), decor = "ice", alien = "Iceling", value = 1.6,
 		clockTime = 16.5, ambient = Color3.fromRGB(120, 150, 190), atmosphere = Color3.fromRGB(190, 230, 255), haze = 2,
 	},
 	{
-		id = "ignis", name = "Игнис", ground = Color3.fromRGB(58, 40, 38), material = Enum.Material.Basalt,
+		id = "cancri55e", name = "55 Cancri e", kind = "Лавовый мир", ground = Color3.fromRGB(58, 40, 38), material = Enum.Material.Basalt,
 		accent = Color3.fromRGB(255, 90, 20), decor = "lava", alien = "Ember", value = 2.6,
 		clockTime = 18.2, ambient = Color3.fromRGB(150, 80, 60), atmosphere = Color3.fromRGB(255, 130, 80), haze = 2.5,
 	},
 	{
-		id = "micella", name = "Мицелла", ground = Color3.fromRGB(110, 70, 140), material = Enum.Material.Grass,
+		id = "trappist1e", name = "TRAPPIST-1e", kind = "Грибной лес", ground = Color3.fromRGB(110, 70, 140), material = Enum.Material.Grass,
 		accent = Color3.fromRGB(255, 120, 200), decor = "shrooms", alien = "Sporik", value = 4,
 		clockTime = 7, ambient = Color3.fromRGB(140, 100, 170), atmosphere = Color3.fromRGB(230, 160, 255), haze = 2,
 	},
 	{
-		id = "kibra", name = "Кибра", ground = Color3.fromRGB(70, 75, 90), material = Enum.Material.DiamondPlate,
+		id = "kepler452b", name = "Kepler-452b", kind = "Планета роботов", ground = Color3.fromRGB(70, 75, 90), material = Enum.Material.DiamondPlate,
 		accent = Color3.fromRGB(80, 255, 160), decor = "tech", alien = "Drone", value = 6.5,
 		clockTime = 0.5, ambient = Color3.fromRGB(90, 110, 130), atmosphere = Color3.fromRGB(90, 255, 180), haze = 1.5,
 	},
 	{
-		id = "aeron", name = "Аэрон", ground = Color3.fromRGB(235, 225, 250), material = Enum.Material.SmoothPlastic,
+		id = "hd189733b", name = "HD 189733 b", kind = "Облачный гигант", ground = Color3.fromRGB(235, 225, 250), material = Enum.Material.SmoothPlastic,
 		accent = Color3.fromRGB(170, 120, 255), decor = "clouds", alien = "Jelly", value = 10,
 		clockTime = 12, ambient = Color3.fromRGB(160, 150, 200), atmosphere = Color3.fromRGB(220, 200, 255), haze = 3,
 	},
 	{
-		id = "core", name = "Ядро галактики", ground = Color3.fromRGB(40, 25, 70), material = Enum.Material.Slate,
+		id = "ton618", name = "TON 618", kind = "Станция у сверхмассивной чёрной дыры", ground = Color3.fromRGB(40, 25, 70), material = Enum.Material.Slate,
 		accent = Color3.fromRGB(255, 220, 80), decor = "core", alien = "Saucer", value = 16,
 		clockTime = 0, ambient = Color3.fromRGB(120, 90, 170), atmosphere = Color3.fromRGB(150, 100, 255), haze = 1,
 	},
 } :: { Planet }
+
+-- Названия: настоящие экзопланеты из каталогов (LHS, Cancri, TRAPPIST, Kepler, HD),
+-- а TON 618 это реальный квазар с одной из самых массивных известных чёрных дыр.
 
 -- Маршрут i ведёт с планеты i на планету i+1.
 -- distance делится на скорость корабля = длительность полёта; difficulty усиливает износ и число астероидов.
@@ -73,6 +77,45 @@ Config.Routes = {
 	{ distance = 7000, difficulty = 2.8 },
 	{ distance = 9200, difficulty = 3.6 },
 	{ distance = 12000, difficulty = 4.5 },
+}
+
+---------------------------------------------------------------- чёрные дыры (в полёте)
+-- Притягивают корабль. Упал за горизонт событий: сильный урон.
+-- Пролетел рядом и вырвался: «гравитационная праща», бонус кристаллов.
+Config.BlackHoles = {
+	fromRoute = 2, -- с какого маршрута появляются
+	perRoute = { 0, 1, 1, 2, 2, 3 }, -- сколько дыр на маршруте i
+	horizon = 5, -- радиус горизонта событий (стады)
+	pullRadius = 26, -- в этом радиусе тянет
+	pullStrength = 70, -- сила притяжения
+	damage = 0.35, -- доля макс. прочности за падение в дыру (щит уменьшает)
+	slingReward = 10, -- кристаллов (x ценность планеты) за пролёт рядом
+}
+
+---------------------------------------------------------------- метеориты
+-- В полёте: метеоритный дождь, быстрые горящие камни.
+Config.FlightMeteors = {
+	fromRoute = 2,
+	showersPerRoute = { 0, 1, 1, 2, 2, 3 },
+	perShower = 12, -- метеоритов в одном дожде
+	showerLength = 4, -- секунд
+	damage = 0.6, -- урон относительно астероида
+	speedMult = 1.8, -- летят быстрее астероидов
+}
+-- На планетах: метеоритный дождь падает на площадку. Сбей метеорит в воздухе
+-- или подбери осколок с земли. Попадание в корабль добавляет работы ремонту.
+Config.PlanetMeteors = {
+	fromPlanet = 2,
+	firstDelay = { 20, 40 }, -- первый дождь после посадки
+	interval = { 55, 85 }, -- секунд между дождями
+	count = { 4, 7 },
+	fallTime = 3.2, -- сколько секунд падает метеорит
+	hp = 2,
+	shootReward = 3, -- x ценность планеты
+	chunkReward = 5, -- x ценность планеты, осколок на земле
+	chunkLifetime = 45,
+	shipDamage = 0.06, -- доля макс. прочности при попадании в корабль
+	hitRadius = 9,
 }
 
 ---------------------------------------------------------------- улучшения корабля (идут по таймеру в ангаре)
