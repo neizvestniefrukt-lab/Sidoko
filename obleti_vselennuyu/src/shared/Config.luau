@@ -11,6 +11,14 @@ Config.PadRadius = 95 -- на каком расстоянии от центра 
 Config.SaveInterval = 60 -- автосохранение, секунды
 
 ---------------------------------------------------------------- планеты
+-- Небо планеты: туманности (цвета облаков), полярное сияние (nil = нет), сколько звёзд видно.
+export type Sky = {
+	nebula: { Color3 },
+	aurora: { Color3 }?,
+	stars: number, -- звёзд на небе ночью, до 5000
+	galaxy: boolean?,
+}
+
 export type Planet = {
 	id: string,
 	name: string,
@@ -24,6 +32,7 @@ export type Planet = {
 	ambient: Color3,
 	atmosphere: Color3,
 	haze: number,
+	sky: Sky,
 	kind: string, -- подпись под названием
 }
 
@@ -32,36 +41,43 @@ Config.Planets = {
 		id = "earth", name = "Земля", kind = "Дом, точка старта", ground = Color3.fromRGB(96, 168, 82), material = Enum.Material.Grass,
 		accent = Color3.fromRGB(255, 140, 40), decor = "earth", alien = nil, value = 1,
 		clockTime = 14.5, ambient = Color3.fromRGB(110, 120, 140), atmosphere = Color3.fromRGB(170, 200, 255), haze = 1,
+		sky = { nebula = { Color3.fromRGB(90, 120, 255), Color3.fromRGB(170, 90, 255) }, stars = 3000 }, -- днём сияния нет
 	},
 	{
 		id = "lhs1140b", name = "LHS 1140 b", kind = "Ледяная суперземля", ground = Color3.fromRGB(205, 232, 255), material = Enum.Material.Snow,
 		accent = Color3.fromRGB(120, 220, 255), decor = "ice", alien = "Iceling", value = 1.6,
-		clockTime = 16.5, ambient = Color3.fromRGB(120, 150, 190), atmosphere = Color3.fromRGB(190, 230, 255), haze = 2,
+		clockTime = 20.6, ambient = Color3.fromRGB(110, 140, 185), atmosphere = Color3.fromRGB(190, 230, 255), haze = 2,
+		sky = { nebula = { Color3.fromRGB(80, 200, 255), Color3.fromRGB(120, 140, 255) }, aurora = { Color3.fromRGB(60, 255, 190), Color3.fromRGB(140, 90, 255) }, stars = 5000 },
 	},
 	{
 		id = "cancri55e", name = "55 Cancri e", kind = "Лавовый мир", ground = Color3.fromRGB(58, 40, 38), material = Enum.Material.Basalt,
 		accent = Color3.fromRGB(255, 90, 20), decor = "lava", alien = "Ember", value = 2.6,
 		clockTime = 18.2, ambient = Color3.fromRGB(150, 80, 60), atmosphere = Color3.fromRGB(255, 130, 80), haze = 2.5,
+		sky = { nebula = { Color3.fromRGB(255, 110, 50), Color3.fromRGB(255, 60, 90) }, stars = 2500 },
 	},
 	{
 		id = "trappist1e", name = "TRAPPIST-1e", kind = "Грибной лес", ground = Color3.fromRGB(110, 70, 140), material = Enum.Material.Grass,
 		accent = Color3.fromRGB(255, 120, 200), decor = "shrooms", alien = "Sporik", value = 4,
-		clockTime = 7, ambient = Color3.fromRGB(140, 100, 170), atmosphere = Color3.fromRGB(230, 160, 255), haze = 2,
+		clockTime = 19.4, ambient = Color3.fromRGB(140, 100, 170), atmosphere = Color3.fromRGB(230, 160, 255), haze = 2,
+		sky = { nebula = { Color3.fromRGB(255, 110, 220), Color3.fromRGB(120, 255, 200) }, aurora = { Color3.fromRGB(255, 120, 230), Color3.fromRGB(255, 220, 120) }, stars = 4000, galaxy = true },
 	},
 	{
 		id = "kepler452b", name = "Kepler-452b", kind = "Планета роботов", ground = Color3.fromRGB(70, 75, 90), material = Enum.Material.DiamondPlate,
 		accent = Color3.fromRGB(80, 255, 160), decor = "tech", alien = "Drone", value = 6.5,
 		clockTime = 0.5, ambient = Color3.fromRGB(90, 110, 130), atmosphere = Color3.fromRGB(90, 255, 180), haze = 1.5,
+		sky = { nebula = { Color3.fromRGB(60, 255, 170), Color3.fromRGB(60, 120, 255) }, aurora = { Color3.fromRGB(80, 255, 140), Color3.fromRGB(60, 160, 255) }, stars = 5000, galaxy = true },
 	},
 	{
 		id = "hd189733b", name = "HD 189733 b", kind = "Облачный гигант", ground = Color3.fromRGB(235, 225, 250), material = Enum.Material.SmoothPlastic,
 		accent = Color3.fromRGB(170, 120, 255), decor = "clouds", alien = "Jelly", value = 10,
 		clockTime = 12, ambient = Color3.fromRGB(160, 150, 200), atmosphere = Color3.fromRGB(220, 200, 255), haze = 3,
+		sky = { nebula = { Color3.fromRGB(70, 110, 255), Color3.fromRGB(200, 160, 255) }, stars = 3500 },
 	},
 	{
 		id = "ton618", name = "TON 618", kind = "Станция у сверхмассивной чёрной дыры", ground = Color3.fromRGB(40, 25, 70), material = Enum.Material.Slate,
 		accent = Color3.fromRGB(255, 220, 80), decor = "core", alien = "Saucer", value = 16,
 		clockTime = 0, ambient = Color3.fromRGB(120, 90, 170), atmosphere = Color3.fromRGB(150, 100, 255), haze = 1,
+		sky = { nebula = { Color3.fromRGB(170, 80, 255), Color3.fromRGB(255, 130, 60) }, aurora = { Color3.fromRGB(190, 90, 255), Color3.fromRGB(255, 160, 80) }, stars = 5000, galaxy = true },
 	},
 } :: { Planet }
 

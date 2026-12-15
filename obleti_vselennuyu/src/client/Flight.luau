@@ -13,6 +13,7 @@ local Remotes = require(Shared.Remotes)
 local Combat = require(script.Parent.Combat)
 local Environment = require(script.Parent.Environment)
 local Sounds = require(script.Parent.Sounds)
+local SpaceFX = require(script.Parent.SpaceFX)
 
 local Flight = {}
 
@@ -289,6 +290,7 @@ local function runLane(plan, folder: Folder)
 	local F = Config.Flight
 	local W, H = F.laneHalfWidth, F.laneHalfHeight
 	local V = F.visualSpeed
+	local backdrop = SpaceFX.flightBackdrop(folder, LANE, Config.Planets[plan.from], Config.Planets[plan.to])
 	local magnet = math.max(plan.magnet, 3.5)
 	local objects = table.clone(plan.objects)
 	table.sort(objects, function(a, b)
@@ -310,6 +312,7 @@ local function runLane(plan, folder: Folder)
 	while current and not current.ended do
 		local dt = RunService.RenderStepped:Wait()
 		local elapsed = os.clock() - startTime
+		backdrop(dt, V)
 
 		-- управление: WASD / стрелки / джойстик / геймпад
 		local move = ctl and ctl:GetMoveVector() or Vector3.zero

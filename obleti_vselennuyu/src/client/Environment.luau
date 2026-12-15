@@ -7,6 +7,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
 local Models = require(Shared.Models)
+local SpaceFX = require(script.Parent.SpaceFX)
 
 local Environment = {}
 
@@ -35,6 +36,16 @@ local function setup()
 	cc.Saturation = 0.15
 	cc.Contrast = 0.05
 	ensure("Atmosphere", "Atmosphere")
+	local sky = ensure("Sky", "Sky") :: Sky
+	sky.CelestialBodiesShown = true
+	sky.StarCount = 3000
+end
+
+local function setStars(count: number)
+	local sky = Lighting:FindFirstChild("Sky") :: Sky?
+	if sky then
+		sky.StarCount = math.clamp(count, 0, 5000)
+	end
 end
 
 local function tween(inst: Instance, props, time: number)
@@ -99,6 +110,8 @@ local function buildSky(index: number)
 	elseif nextPlanet then
 		body(nextPlanet, Vector3.new(700, 420, -1100), 420, index % 2 == 0)
 	end
+	-- туманности, сияние, галактика и падающие звёзды
+	SpaceFX.planetSky(folder, center, Config.Planets[index].sky)
 	if Config.Planets[index].id == "ton618" then
 		blackHole(Vector3.new(200, 650, -900), 220)
 	end
@@ -130,6 +143,7 @@ function Environment.applyPlanet(index: number, instant: boolean?)
 		Glare = 0.4,
 		Offset = 0.1,
 	}, time)
+	setStars(planet.sky.stars)
 	buildSky(index)
 end
 
@@ -138,6 +152,7 @@ function Environment.space()
 	local atmosphere = Lighting:FindFirstChild("Atmosphere") :: Atmosphere
 	tween(Lighting, { ClockTime = 0, Ambient = Color3.fromRGB(70, 80, 120), OutdoorAmbient = Color3.fromRGB(70, 80, 120) }, 0.01)
 	tween(atmosphere, { Density = 0, Haze = 0, Glare = 0 }, 0.01)
+	setStars(5000)
 	if skyFolder then
 		skyFolder:Destroy()
 		skyFolder = nil
