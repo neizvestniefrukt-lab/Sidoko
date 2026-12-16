@@ -176,6 +176,11 @@ blender -b -P blender/models.py -- --out blender/out --render
 
 ## Как проверено
 
+Тесты лежат в `tests/`, запуск из этой папки: `lune run tests/server_test.luau .` и
+`lune run tests/client_test.luau .` (Lune 0.10.4). История проекта и что делать дальше:
+`docs/HANDOFF.md`.
+
+
 Studio здесь не запускался. Код проверен так:
 * синтаксис и типы Roblox API (luau-lsp с определениями Roblox);
 * сервер и клиент запущены в Lune (рантайм Luau с библиотекой экземпляров Roblox)

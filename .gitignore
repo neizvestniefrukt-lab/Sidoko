@@ -4,3 +4,5 @@
 voxel_cinematic/out/
 __pycache__/
 obleti_vselennuyu/blender/out/
+obleti_vselennuyu/sourcemap.json
+obleti_vselennuyu/globalTypes.d.luau
