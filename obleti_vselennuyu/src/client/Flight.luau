@@ -14,6 +14,7 @@ local Combat = require(script.Parent.Combat)
 local Environment = require(script.Parent.Environment)
 local Sounds = require(script.Parent.Sounds)
 local SpaceFX = require(script.Parent.SpaceFX)
+local VFX = require(script.Parent.VFX)
 
 local Flight = {}
 
@@ -80,6 +81,10 @@ local function cutsceneEarth(plan, folder: Folder)
 	end
 	ui.bigText("ПУСК! 🚀")
 	Sounds.play("Launch", 0.8)
+	VFX.impactFrame(0.14)
+	VFX.flash(Color3.fromRGB(255, 200, 120), 0.5, 0.2)
+	VFX.shockwave(startCF.Position - Vector3.new(0, 2, 0), Color3.fromRGB(255, 160, 70), 40, 0.8, true)
+	VFX.dust(startCF.Position, 20)
 	Models.setThrust(ship, true, 90)
 	for _, emitter in ship:GetDescendants() do
 		if emitter:IsA("ParticleEmitter") and emitter.Name == "Smoke" then
@@ -108,6 +113,11 @@ local function cutsceneEarth(plan, folder: Folder)
 			boosterVel = 9 * t
 			booster.Parent = folder
 			Models.setThrust(booster, false)
+			-- отделение ступени: кадр удара, звезда, спидлайны
+			VFX.impactFrame(0.12)
+			VFX.starBurst(boosterCF.Position, Color3.fromRGB(255, 190, 90), 22, 0.5)
+			VFX.radialRays(boosterCF.Position, { Color3.fromRGB(255, 200, 120), Color3.new(1, 1, 1) }, 24, 30, 0.5)
+			VFX.speedLines(total - t, Color3.new(1, 1, 1), 36)
 		end
 		if detached and boosterCF and booster then
 			boosterVel -= 30 * (1 / 60)
@@ -394,11 +404,16 @@ local function runLane(plan, folder: Folder)
 						shake = 2.5
 						ui.flightFlash(Color3.fromRGB(140, 60, 255))
 						Sounds.play("Hit", 0.9, 0.6)
+						VFX.impactFrame(0.18)
+						VFX.speedLines(0.9, Color3.fromRGB(190, 120, 255), 50)
+						VFX.blurPulse(14, 0.6)
 						pos = Vector2.new(obj.x, obj.y) + Vector2.new(math.random() - 0.5, math.random() - 0.5) * 30
 					elseif not entry.hit and not entry.slung and z > BH.pullRadius and entry.minDist < BH.pullRadius then
 						entry.slung = true
 						Remotes.FlightReport:FireServer("sling", id)
 						ui.flightFlash(Color3.fromRGB(255, 220, 80))
+						VFX.speedLines(1.2, Color3.fromRGB(255, 235, 170), 40)
+						VFX.starBurst(shipPos + Vector3.new(0, 0, -8), Color3.fromRGB(255, 210, 90), 9, 0.4)
 						loot += plan.crystalValue * BH.slingReward
 						ui.flightLoot(loot)
 					end
@@ -417,6 +432,7 @@ local function runLane(plan, folder: Folder)
 						entry.done = true
 						Remotes.FlightReport:FireServer("hit", id)
 						explodeAt(mpos, Color3.fromRGB(255, 120, 40))
+						VFX.starBurst(mpos, Color3.fromRGB(255, 140, 50), 6, 0.3)
 						entry.model:Destroy()
 						shake = 1.2
 						ui.flightFlash(Color3.fromRGB(255, 90, 40))

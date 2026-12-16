@@ -429,6 +429,40 @@ local function buildHud()
 	}, C.bad, function() end)
 	refs.fire:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(1, 0)
 
+	-- суперудар: кнопка с заполнением снизу вверх
+	local ult = button({
+		Name = "Ultimate",
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -24, 1, UserInputService.TouchEnabled and -312 or -190),
+		Size = UDim2.fromOffset(96, 96),
+		Text = "",
+		Visible = false,
+		ClipsDescendants = true,
+		Parent = gui,
+	}, Color3.fromRGB(40, 24, 70), function()
+		if refs.combat then
+			refs.combat.tryUltimate()
+		end
+	end)
+	ult:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(1, 0)
+	refs.ultFill = new("Frame", {
+		Name = "Fill",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.fromScale(1, 0),
+		BackgroundColor3 = Config.Ultimate.color,
+		BorderSizePixel = 0,
+		ZIndex = 1,
+		Parent = ult,
+	})
+	refs.ultLabel = new("TextLabel", {
+		Size = UDim2.fromScale(1, 1),
+		Text = UserInputService.TouchEnabled and "✨" or "✨\nQ",
+		ZIndex = 3,
+		Parent = ult,
+	}, { textStroke() })
+	refs.ult = ult
+
 	-- экран полёта
 	local flight = new("Frame", { Name = "Flight", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Parent = gui })
 	refs.flight = flight
@@ -710,6 +744,25 @@ local function refreshHud()
 	end
 	local hasAliens = Config.Planets[state.planet].alien ~= nil
 	refs.fire.Visible = UserInputService.TouchEnabled and hasAliens and not inFlight
+	refs.ult.Visible = hasAliens and not inFlight
+end
+
+function UI.setCharge(value: number)
+	refs.ultFill.Size = UDim2.fromScale(1, math.clamp(value, 0, 1))
+	local full = value >= 1
+	refs.ultFill.BackgroundColor3 = full and Color3.fromRGB(255, 200, 255) or Config.Ultimate.color
+	refs.ultLabel.Text = full and (UserInputService.TouchEnabled and "✨ГОТОВ" or "✨ГОТОВ\nQ")
+		or (UserInputService.TouchEnabled and "✨" or "✨\nQ")
+	local stroke = refs.ult:FindFirstChildOfClass("UIStroke")
+	if stroke then
+		stroke.Color = full and Color3.fromRGB(255, 240, 255) or Color3.fromRGB(20, 10, 40)
+		stroke.Thickness = full and 4 or 2
+	end
+	if full then
+		local scale = refs.ult:FindFirstChildOfClass("UIScale") or new("UIScale", { Parent = refs.ult })
+		scale.Scale = 1.25
+		TweenService:Create(scale, TweenInfo.new(0.4, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+	end
 end
 
 -- плавная полоска улучшения между обновлениями от сервера
@@ -758,6 +811,7 @@ function UI.setFlightMode(on: boolean, plan: any?)
 		refs[name].Visible = not on
 	end
 	refs.fire.Visible = false
+	refs.ult.Visible = false
 	refs.flight.Visible = on
 	refs.result.Visible = false
 	if on and plan then
@@ -814,6 +868,8 @@ function UI.init(combat)
 	refs.fire.MouseButton1Down:Connect(combat.fireButtonDown)
 	refs.fire.MouseButton1Up:Connect(combat.fireButtonUp)
 	refs.fire.MouseLeave:Connect(combat.fireButtonUp)
+	refs.combat = combat
+	combat.onCharge(UI.setCharge)
 
 	Remotes.Notify.OnClientEvent:Connect(UI.notify)
 	Remotes.State.OnClientEvent:Connect(UI.applyState)

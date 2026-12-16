@@ -13,6 +13,7 @@ local Formulas = require(Shared.Formulas)
 local Remotes = require(Shared.Remotes)
 
 local Sounds = require(script.Parent.Sounds)
+local VFX = require(script.Parent.VFX)
 
 local Combat = {}
 
@@ -24,6 +25,9 @@ local holding = false
 local lastShot = 0
 local lastPointer: { pos: Vector2, viewport: boolean }? = nil
 local inFlight = false
+local charge = 0
+local ultimateBusy = false
+local onCharge: (number) -> () = function() end
 
 ---------------------------------------------------------------- эффекты
 local function beam(from: Vector3, to: Vector3, color: Color3)
@@ -57,6 +61,7 @@ local function beam(from: Vector3, to: Vector3, color: Color3)
 	spark.Parent = Workspace
 	TweenService:Create(spark, TweenInfo.new(0.15), { Transparency = 1, Size = Vector3.one * 2 }):Play()
 	Debris:AddItem(spark, 0.2)
+	VFX.hit(to, color)
 end
 Combat.beam = beam
 
@@ -229,6 +234,32 @@ local function startHolding()
 	end)
 end
 
+---------------------------------------------------------------- суперудар
+local function tryUltimate()
+	if inFlight or ultimateBusy or charge < 1 then
+		return
+	end
+	local character = player.Character
+	if not character or not character:FindFirstChild("HumanoidRootPart") then
+		return
+	end
+	ultimateBusy = true
+	holding = false
+	Remotes.Ultimate:FireServer()
+	task.delay(Config.Ultimate.windup + 1.2, function()
+		ultimateBusy = false
+	end)
+end
+Combat.tryUltimate = tryUltimate
+
+function Combat.getCharge(): number
+	return charge
+end
+
+function Combat.onCharge(fn: (number) -> ())
+	onCharge = fn
+end
+
 ---------------------------------------------------------------- бластер
 local function hookTool(tool: Tool)
 	tool.Activated:Connect(startHolding)
@@ -315,6 +346,45 @@ function Combat.init(stateGetter: () -> any)
 		end
 	end)
 
+	-- Q или Y на геймпаде: суперудар
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if processed then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.Q or input.KeyCode == Enum.KeyCode.ButtonY then
+			tryUltimate()
+		end
+	end)
+	Remotes.Charge.OnClientEvent:Connect(function(value: number)
+		local wasFull = charge >= 1
+		charge = value
+		if value >= 1 and not wasFull then
+			VFX.flash(Config.Ultimate.color, 0.4, 0.7)
+			Sounds.play("Upgrade", 0.5, 1.3)
+		end
+		onCharge(value)
+	end)
+	Remotes.UltimateFX.OnClientEvent:Connect(function(userId: number, center: Vector3, look: Vector3)
+		local U = Config.Ultimate
+		local caster = Players:GetPlayerByUserId(userId)
+		local character = caster and caster.Character
+		if character then
+			VFX.ultimateWindup(character, U.color, U.color2, U.windup)
+		end
+		if userId == player.UserId and character and not inFlight then
+			VFX.ultimateCinematic(character, U.color, U.windup)
+		end
+		Sounds.play("Launch", 0.5, 1.6)
+		task.delay(U.windup, function()
+			VFX.ultimateBurst(center, look, U.color, U.color2, U.radius)
+			Sounds.play("Hit", 0.9, 0.7)
+			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if userId ~= player.UserId and root and (root.CFrame.Position - center).Magnitude < U.radius * 1.5 then
+				VFX.shake(1)
+			end
+		end)
+	end)
+
 	Remotes.Beam.OnClientEvent:Connect(function(shooterId: number, from: Vector3, to: Vector3, color: Color3)
 		if shooterId == player.UserId then
 			return -- свой луч уже нарисован сразу
@@ -323,6 +393,7 @@ function Combat.init(stateGetter: () -> any)
 	end)
 	Remotes.AlienDied.OnClientEvent:Connect(function(pos: Vector3, color: Color3, killerId: number, credited: number, big: boolean)
 		poof(pos, color, big)
+		VFX.vanish(pos, color, big, killerId == player.UserId)
 		if killerId == player.UserId and credited > 0 then
 			floatingText(pos, "+" .. credited .. " 💎", Color3.fromRGB(120, 230, 255))
 			Sounds.play("AlienPop", 0.5)

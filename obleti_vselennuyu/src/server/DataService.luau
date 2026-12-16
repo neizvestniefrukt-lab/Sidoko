@@ -84,6 +84,7 @@ export type Session = {
 	repairRate: number,
 	flight: any?,
 	lastFire: number,
+	charge: number, -- заряд суперудара, не сохраняется
 	dirtyState: boolean,
 }
 
@@ -178,6 +179,7 @@ local function onPlayerAdded(player: Player)
 		repairRate = 1,
 		flight = nil,
 		lastFire = 0,
+		charge = 0,
 		dirtyState = true,
 	}
 	sessions[player] = session

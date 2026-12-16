@@ -12,11 +12,14 @@ local EVENTS = {
 	"Beam", -- луч лазера (чтобы видели все)
 	"AlienDied", -- эффект исчезновения пришельца
 	"Durability", -- прочность во время полёта
+	"Charge", -- заряд суперудара 0..1
+	"UltimateFX", -- кто-то применил суперудар: эффекты у всех
 	-- клиент -> сервер
 	"StartUpgrade",
 	"Launch",
 	"FlightReport",
 	"Fire",
+	"Ultimate",
 	"BuyWeapon",
 	"BuyTurret",
 	"Rebirth",

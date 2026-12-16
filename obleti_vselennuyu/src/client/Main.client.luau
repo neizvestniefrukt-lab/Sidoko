@@ -12,6 +12,7 @@ local Environment = require(modules.Environment)
 local Flight = require(modules.Flight)
 local Sounds = require(modules.Sounds)
 local UI = require(modules.UI)
+local VFX = require(modules.VFX)
 
 local player = Players.LocalPlayer
 
@@ -36,6 +37,7 @@ end
 
 -- колбэки назначены заранее: первое состояние может прийти, пока остальное ещё запускается
 Environment.init()
+VFX.init()
 UI.init(Combat)
 Combat.init(UI.getState)
 Flight.init(UI)

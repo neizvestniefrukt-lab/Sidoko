@@ -170,7 +170,7 @@ local function muzzlePosition(player: Player): Vector3?
 	return root and (root :: BasePart).Position or nil
 end
 
-local function kill(alien: AlienState, killer: Player?)
+local function kill(alien: AlienState, killer: Player?, byUltimate: boolean?)
 	local pos = alien.model:GetPivot().Position
 	local credited = 0
 	local killerSession = killer and DataService.get(killer)
@@ -178,6 +178,12 @@ local function kill(alien: AlienState, killer: Player?)
 		credited = StateService.reward(killerSession, alien.drop)
 		if not alien.meteor then
 			killerSession.data.stats.aliens += 1
+		end
+		if not byUltimate and killerSession.charge < 1 then
+			local U = Config.Ultimate
+			local add = alien.meteor and U.meteorCharge or (alien.weight > 1 and U.leaderCharge or U.chargePerKill)
+			killerSession.charge = math.min(1, killerSession.charge + add)
+			Remotes.Charge:FireClient(killer, killerSession.charge)
 		end
 	end
 	Remotes.AlienDied:FireAllClients(pos, alien.def.color, killer and killer.UserId or 0, credited, alien.weight > 1)
@@ -224,6 +230,35 @@ local function onFire(player: Player, target: any)
 	session.lastFire = now
 	Remotes.Beam:FireAllClients(player.UserId, from, to, Config.Weapon.beamColor)
 	damage(alien, Formulas.weaponStat("damage", session.data.weapon.damage), player)
+end
+
+---------------------------------------------------------------- суперудар
+local function onUltimate(player: Player)
+	local session = DataService.get(player)
+	if not session or session.flight or session.charge < 1 then
+		return
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	local U = Config.Ultimate
+	session.charge = 0
+	Remotes.Charge:FireClient(player, 0)
+	local center = root.CFrame.Position
+	Remotes.UltimateFX:FireAllClients(player.UserId, center, root.CFrame.LookVector)
+	task.delay(U.windup, function()
+		if not player.Parent then
+			return
+		end
+		for _, alien in aliens do
+			if alien.model.Parent and (alien.model:GetPivot().Position - center).Magnitude <= U.radius then
+				alien.drop = math.floor(alien.drop * U.rewardMult + 0.5)
+				kill(alien, player, true)
+			end
+		end
+	end)
 end
 
 ---------------------------------------------------------------- турели
@@ -547,6 +582,7 @@ function AlienService.start()
 	chunksFolder.Name = "Meteorites"
 	chunksFolder.Parent = Workspace
 	Remotes.Fire.OnServerEvent:Connect(onFire)
+	Remotes.Ultimate.OnServerEvent:Connect(onUltimate)
 
 	DataService.onLoaded(function(session)
 		local player = session.player
