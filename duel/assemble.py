@@ -4,6 +4,7 @@
 All sound is synthesised here from the frame numbers used in build.py.
 """
 import glob
+import json
 import os
 import subprocess
 import sys
@@ -12,6 +13,7 @@ import tempfile
 import numpy as np
 from PIL import Image
 from scipy.io import wavfile
+from scipy.ndimage import map_coordinates
 from scipy.signal import butter, sosfilt, fftconvolve
 
 FPS, END, SR = 24, 612, 48000
@@ -20,7 +22,11 @@ rng = np.random.default_rng(3)
 mix, wet = np.zeros((N, 2)), np.zeros((N, 2))
 at = lambda f: (f - 1) / FPS
 # frames that burn out to white for one frame, and how strongly
-FLASH = {112: .75, 234: .85, 286: .5, 303: .8, 380: .9, 511: 1., 512: .55}
+FLASH = {112: .7, 286: .35, 380: .8, 511: 1., 512: .5}
+# comic impact frames: the picture turns into two flat colours for one frame
+INK = {235: ((14, 6, 30), (255, 236, 205)), 304: ((255, 238, 214), (30, 6, 10)), 381: ((20, 4, 8), (255, 214, 150))}
+HERE = os.path.dirname(os.path.abspath(__file__))
+HITS = {int(k): v for k, v in json.load(open(os.path.join(HERE, "impacts.json"))).items()}
 
 
 def filt(x, lo=None, hi=None, order=2):
@@ -165,19 +171,22 @@ def effects():
     add(fire(1.8), at(112), .7)
     add(fire(1.0), at(146), .6)
     # weapons through the air
-    for f, p in ((160, -.2), (204, -.4), (212, .4), (231, .2), (270, -.3), (281, .3), (299, .1), (333, .2),
+    for f, p in ((160, -.2), (204, -.4), (212, .4), (231, .2), (244, -.2), (253, .3), (270, -.3), (278, .2), (283, .3), (350, -.2), (362, .2), (299, .1), (333, .2),
                  (373, 0), (402, .3), (415, -.3), (522, 0)):
         add(whoosh(), at(f) - .06, .75, p)
     # hits
-    for f, g, m in ((234, 1.3, 430), (286, .9, 610), (256, .5, 760)):
+    for f, g, m in ((234, 1.3, 430), (247, 1., 560), (256, .7, 760), (286, 1.1, 610)):
         add(boom(1.2), at(f), g, 0, .4)
         add(metal(1.6, m), at(f), g * .55, 0, .5)
         add(crack(), at(f), g)
-    for f in range(240, 254, 2):
+    for f in range(236, 242, 2):
         add(metal(.25, rng.uniform(700, 1500), 16), at(f), .16, rng.uniform(-.5, .5))
     add(boom(1.0, 140, 45), at(303), 1.4, 0, .4)
     add(crack(.2), at(303), .8)
     add(filt(noise(.55), 150, 1800) * np.linspace(1, 0, len(T(.55))), at(317), .6)
+    for f in (256, 286):
+        add(shatter(.8, 40), at(f), .6, .2)
+    add(fire(1.4, .3), at(346), .45)
     # spikes
     add(boom(1.0), at(336), .8)
     for i in range(12):
@@ -229,13 +238,74 @@ def soundtrack(path):
     wavfile.write(path, SR, (out * 32767).astype(np.int16))
 
 
+def warp(im, x, y):
+    h, w = im.shape[:2]
+    at = [y.clip(0, h - 1), x.clip(0, w - 1)]
+    return np.stack([map_coordinates(im[..., c], at, order=1) for c in range(3)], -1)
+
+
+def lens(im, f):
+    """Shock ring, radial blur and colour split around a fresh hit."""
+    h, w = im.shape[:2]
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    for hit, (cx, cy, power) in HITS.items():
+        k = f - hit
+        if not 0 <= k < 8:
+            continue
+        dx, dy = xx - cx * w, yy - cy * h
+        r = np.hypot(dx, dy) + 1e-3
+        ring = (k + .6) / 8 * w * .62
+        push = np.exp(-((r - ring) / (w * .045)) ** 2) * w * .016 * power * (1 - k / 8)
+        im = warp(im, xx - dx / r * push, yy - dy / r * push)
+        if k < 5:
+            a = .035 * power * (1 - k / 5)
+            im = sum(warp(im, xx - dx * a * i / 4, yy - dy * a * i / 4) for i in range(5)) / 5
+            s = .007 * power * (1 - k / 5)
+            red, blue = warp(im, xx - dx * s, yy - dy * s), warp(im, xx + dx * s, yy + dy * s)
+            im = np.stack([red[..., 0], im[..., 1], blue[..., 2]], -1)
+    return im
+
+
+def speed_lines(im, f):
+    """Streaks along the frame during the dash."""
+    if not 203 <= f <= 222:
+        return im
+    h, w = im.shape[:2]
+    g = np.random.default_rng(f // 2)
+    out = im.copy()
+    for _ in range(26):
+        y = int(h / 2 + (1 if g.random() < .5 else -1) * h * g.uniform(.16, .42))
+        x, L, t = int(g.uniform(-.2, .9) * w), int(g.uniform(.15, .5) * w), max(1, round(h / 360 * g.uniform(.5, 1.6)))
+        a = np.sin(np.linspace(0, np.pi, L))[None, :, None] * g.uniform(.12, .4)
+        x0, x1 = max(x, 0), min(x + L, w)
+        if x1 > x0:
+            a = a[:, x0 - x:x1 - x]
+            out[y:y + t, x0:x1] = out[y:y + t, x0:x1] * (1 - a) + np.array([255, 225, 215]) * a
+    return out
+
+
 def grade(path, f):
-    """White impact frames, letterbox and the closing fade."""
+    """Lens effects, colour, impact frames, letterbox and the closing fade."""
     im = np.asarray(Image.open(path).convert("RGB")).astype(np.float32)
+    h, w = im.shape[:2]
+    im = speed_lines(lens(im, f), f)
+    x = im / 255
+    luma = (x @ np.array([.3, .59, .11], np.float32))[..., None]
+    x = luma + (x - luma) * 1.12
+    x = x * .55 + (x * x * (3 - 2 * x)) * .45                    # contrast
+    dark = (1 - luma).clip(0, 1) ** 2
+    x = x * (1 - dark * np.array([.20, .16, .02], np.float32))    # shadows lean to blue
+    yy, xx = np.mgrid[-1:1:h * 1j, -1:1:w * 1j]
+    x = x * (1 - .42 * (np.hypot(xx * .8, yy * .75) ** 2.4))[..., None]
+    im = x.clip(0, 1) * 255
+    if f in INK:
+        lo, hi = (np.array(c, np.float32) for c in INK[f])
+        m = 1 / (1 + np.exp(-(luma - np.quantile(luma, .72)) * 26))
+        im = lo + (hi - lo) * m
     k = FLASH.get(f, 0)
-    im = im * (1 - k * .8) + 255 * k * .8 if k else im
-    im *= min(1, f / 8, max(0, (END - f) / 18))
-    b = round((im.shape[0] - im.shape[1] / 2.2) / 2)
+    im = im + (255 - im) * k * .8
+    im = im * min(1, f / 8, max(0, (END - f) / 18))
+    b = round((h - w / 2.2) / 2)
     if b > 0:
         im[:b], im[-b:] = 0, 0
     return im.clip(0, 255).astype(np.uint8)
