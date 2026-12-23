@@ -1012,4 +1012,5 @@ def main():
             bpy.ops.render.render(write_still=True, scene=sc.name)
 
 
-main()
+if __name__ == "__main__":
+    main()

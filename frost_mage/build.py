@@ -506,7 +506,7 @@ def make_materials(px):
     return mats
 
 
-def edge_glow(nt, bsdf):
+def edge_glow(nt, bsdf, main=(.01, .4, 1), second=(.01, .12, 1), power=(8, 4)):
     """Glowing rim for the bevelled edges: cyan from the upper left, blue from
     the right. Edges sunk between other parts stay dark (ambient occlusion)."""
     def node(kind, **props):
@@ -549,8 +549,8 @@ def edge_glow(nt, bsdf):
         nt.links.new(k, out.inputs["Scale"])
         return out.outputs[0]
     add = node("ShaderNodeVectorMath", operation="ADD")
-    nt.links.new(side((-.7, .1, .7), .15, .65, (.01, .4, 1), 8), add.inputs[0])
-    nt.links.new(side((.9, .3, .2), .3, .8, (.01, .12, 1), 4), add.inputs[1])
+    nt.links.new(side((-.7, .1, .7), .15, .65, main, power[0]), add.inputs[0])
+    nt.links.new(side((.9, .3, .2), .3, .8, second, power[1]), add.inputs[1])
     nt.links.new(add.outputs[0], bsdf.inputs["Emission Color"])
 
 
@@ -627,6 +627,7 @@ def make_armature(coll):
     for s, x in (("L", 1), ("R", -1)):
         bone("upper_arm." + s, (x * 5.6, 0, 22.5), (x * 6, 0, 17.3), "spine")
         bone("forearm." + s, (x * 6, 0, 17.3), (x * 6, 0, 11.6), "upper_arm." + s, True)
+        bone("hand." + s, (x * 6, 0, 12.9), (x * 6, -4, 12.9), "forearm." + s)
         bone("thigh." + s, (x * 2, 0, 12), (x * 2, 0, 6), "root")
         bone("shin." + s, (x * 2, 0, 6), (x * 2, 0, 2), "thigh." + s, True)
         bone("foot." + s, (x * 2, 0, 2), (x * 2, 0, 0), "shin." + s, True)
@@ -895,4 +896,5 @@ def main():
         compose_sheet(a.out)
 
 
-main()
+if __name__ == "__main__":
+    main()
