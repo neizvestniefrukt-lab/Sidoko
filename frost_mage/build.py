@@ -30,8 +30,8 @@ WHITE = ["dcd6ea", "d2cce2", "e4dff0"]
 GREY = ["a29fb8", "9592ab", "adaac2"]
 SLATE = ["77748c", "6c6980", "827f97"]
 SKIN = ["a6a8c2", "9da0bb", "adafc8"]
-DUSK = ["3a3546", "332f3e", "403a4c"]
-PANTS = ["24212e", "201e29", "2a2735"]
+DUSK = ["3a3152", "322a48", "42385c"]
+PANTS = ["221d33", "1c182b", "2a243e"]
 MAUVE = ["8b7488"]
 
 
@@ -483,7 +483,7 @@ def make_materials(px):
     img.save()
     img.pack()
     mats = []
-    for name, emit in (("Mage_Pixels", 0), ("Mage_Eyes", 2.6), ("Mage_Emblem", .22)):
+    for name, emit in (("Mage_Pixels", 0), ("Mage_Eyes", 5), ("Mage_Emblem", .6), ("Mage_Edge", 1)):
         m = bpy.data.materials.new(name)
         m.use_nodes = True
         nt = m.node_tree
@@ -491,17 +491,88 @@ def make_materials(px):
         b.inputs["Roughness"].default_value = .52
         if name == "Mage_Eyes":
             b.inputs["Base Color"].default_value = (.0, .12, .3, 1)
-            b.inputs["Emission Color"].default_value = (.01, .36, 1, 1)
+            b.inputs["Emission Color"].default_value = (.01, .2, 1, 1)
         else:
             t = nt.nodes.new("ShaderNodeTexImage")
             t.image, t.interpolation = img, "Closest"
             t.location = (-400, 200)
             nt.links.new(t.outputs[0], b.inputs["Base Color"])
-            if emit:
-                b.inputs["Emission Color"].default_value = (.62, .66, 1, 1)
+            if name == "Mage_Emblem":
+                b.inputs["Emission Color"].default_value = (.32, .42, 1, 1)
+            if name == "Mage_Edge":
+                edge_glow(nt, b)
         b.inputs["Emission Strength"].default_value = emit
         mats.append(m)
     return mats
+
+
+def edge_glow(nt, bsdf):
+    """Glowing rim for the bevelled edges: cyan from the upper left, blue from
+    the right. Edges sunk between other parts stay dark (ambient occlusion)."""
+    def node(kind, **props):
+        n = nt.nodes.new(kind)
+        for k, v in props.items():
+            setattr(n, k, v)
+        return n
+
+    def math_(op, a, b):
+        n = node("ShaderNodeMath", operation=op)
+        for sock, v in zip(n.inputs, (a, b)):
+            if isinstance(v, (int, float)):
+                sock.default_value = v
+            else:
+                nt.links.new(v, sock)
+        return n.outputs[0]
+    geo = node("ShaderNodeNewGeometry")
+    ao = node("ShaderNodeAmbientOcclusion", samples=8)
+    ao.inputs["Distance"].default_value = .22
+    # the glow fades towards the boots, as if the light came from above
+    xyz = node("ShaderNodeSeparateXYZ")
+    nt.links.new(geo.outputs["Position"], xyz.inputs[0])
+    fade = node("ShaderNodeMapRange", interpolation_type="SMOOTHSTEP")
+    for k, v in (("From Min", .1), ("From Max", 1.5), ("To Min", .06), ("To Max", 1)):
+        fade.inputs[k].default_value = v
+    nt.links.new(xyz.outputs["Z"], fade.inputs["Value"])
+    open_ = math_("MULTIPLY", math_("POWER", ao.outputs["AO"], 4), fade.outputs[0])
+
+    def side(direction, lo, hi, color, strength):
+        dot = node("ShaderNodeVectorMath", operation="DOT_PRODUCT")
+        dot.inputs[1].default_value = Vector(direction).normalized()
+        nt.links.new(geo.outputs["Normal"], dot.inputs[0])
+        ramp = node("ShaderNodeMapRange", interpolation_type="SMOOTHSTEP")
+        ramp.inputs["From Min"].default_value = lo
+        ramp.inputs["From Max"].default_value = hi
+        nt.links.new(dot.outputs["Value"], ramp.inputs["Value"])
+        k = math_("MULTIPLY", math_("MULTIPLY", ramp.outputs[0], open_), strength)
+        out = node("ShaderNodeVectorMath", operation="SCALE")
+        out.inputs[0].default_value = color
+        nt.links.new(k, out.inputs["Scale"])
+        return out.outputs[0]
+    add = node("ShaderNodeVectorMath", operation="ADD")
+    nt.links.new(side((-.7, .1, .7), .15, .65, (.01, .4, 1), 8), add.inputs[0])
+    nt.links.new(side((.9, .3, .2), .3, .8, (.01, .12, 1), 4), add.inputs[1])
+    nt.links.new(add.outputs[0], bsdf.inputs["Emission Color"])
+
+
+def sparks(coll, arm, mat):
+    """Small glowing cubes drifting around the figure."""
+    rnd = random.Random(11)
+    vs, fs = [], []
+    for _ in range(20):
+        a = rnd.uniform(0, 2 * math.pi)
+        d, z, e = rnd.uniform(8.5, 13), rnd.uniform(1.5, 33), rnd.choice([.06, .08, .1, .15])
+        o = Vector((d * math.cos(a), d * .8 * math.sin(a) + 1, z))
+        i = len(vs)
+        vs += [(o + Vector((x, y, w)) * e) * S for w in (-1, 1)
+               for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        fs += [[i + j for j in q] for q in ((3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4),
+                                            (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7))]
+    me = bpy.data.meshes.new("Sparks")
+    me.from_pydata(vs, [], fs)
+    me.materials.append(mat)
+    ob = bpy.data.objects.new("Sparks", me)
+    coll.objects.link(ob)
+    ob.parent = arm
 
 
 def make_objects(coll, mats, pos, arm):
@@ -529,8 +600,9 @@ def make_objects(coll, mats, pos, arm):
         ob.parent = arm
         if p.name != "Face":
             b = ob.modifiers.new("Bevel", "BEVEL")
-            b.width, b.segments, b.limit_method = .07 * S, 2, "ANGLE"
+            b.width, b.segments, b.limit_method = .085 * S, 2, "ANGLE"
             b.angle_limit = math.radians(50)
+            b.material = 3              # Mage_Edge
         ob.modifiers.new("Armature", "ARMATURE").object = arm
         obs[p.name] = ob
     return obs
@@ -583,10 +655,10 @@ def stance(arm):
     for s, x in (("L", 1), ("R", -1)):
         rot(arm, "upper_arm." + s, x=6 if x < 0 else -4, y=-10 * x)
         rot(arm, "forearm." + s, x=-10, y=2 * x)
-        rot(arm, "thigh." + s, y=-14 * x, x=-7 if x < 0 else 5)
-        rot(arm, "shin." + s, y=6 * x, x=3 if x < 0 else 0)
-        rot(arm, "foot." + s, y=8 * x, x=4 if x < 0 else -5)
-        rot(arm, "skirt." + s, y=-3 * x)
+        rot(arm, "thigh." + s, y=-18 * x, x=-8 if x < 0 else 5)
+        rot(arm, "shin." + s, y=7 * x, x=3 if x < 0 else 0)
+        rot(arm, "foot." + s, y=11 * x, x=5 if x < 0 else -5)
+        rot(arm, "skirt." + s, y=-5 * x)
     rot(arm, "head", x=3, y=3)
     # lower the hips so that the soles rest on the ground
     bpy.context.view_layer.update()
@@ -657,11 +729,11 @@ def studio(coll, char):
         aim(ob, target)
         if only:                        # rims must not flood the floor
             ob.light_linking.receiver_collection = only
-    area("Key", (2.6, -5.5, 4.2), (0, 0, 1.1), 2.6, 330, (.7, .74, 1))
+    area("Key", (2.6, -5.5, 4.2), (0, 0, 1.1), 2.6, 330, (.7, .8, 1))
     area("Fill", (-4, -5, 1.2), (0, 0, 1), 4, 90, (.25, .42, 1))
-    area("Rim_Blue", (-7, 3, 2.8), (0, 0, 1.1), 1.8, 760, (.02, .3, 1), char)
-    area("Rim_Blue_R", (5, 2.8, 2.4), (0, 0, 1.1), 1.2, 460, (.03, .25, 1), char)
-    area("Rim_Cyan_Top", (-.8, 3, 5.6), (0, 0, 1.7), 2, 300, (.04, .75, 1), char)
+    area("Rim_Blue", (-7, 3, 2.8), (0, 0, 1.1), 1.8, 470, (.02, .32, 1), char)
+    area("Rim_Blue_R", (5, 2.8, 2.4), (0, 0, 1.1), 1.2, 230, (.03, .25, 1), char)
+    area("Rim_Cyan_Top", (-.8, 3, 5.6), (0, 0, 1.7), 2, 200, (.04, .75, 1), char)
     area("Floor_Glow", (0, 3.5, 5), (0, 1.5, 0), 5, 230, (.35, .35, 1))
     w = bpy.data.worlds.new("Night")
     w.use_nodes = True
@@ -694,15 +766,19 @@ def setup_render(sc, world, res, samples):
     ng.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
     rl = ng.nodes.new("CompositorNodeRLayers")
     rl.scene = sc
-    gl = ng.nodes.new("CompositorNodeGlare")
+    last = rl.outputs["Image"]
+    for i, (thr, strength, size, tint) in enumerate((
+            (1.0, .5, .25, (.6, .85, 1, 1)), (1.0, 3.0, .8, (.08, .28, 1, 1)))):
+        gl = ng.nodes.new("CompositorNodeGlare")
+        gl.label, gl.location = ("Edge bloom", "Blue halo")[i], (300 + 250 * i, 0)
+        for k, v in (("Type", "Bloom"), ("Threshold", thr), ("Strength", strength),
+                     ("Size", size), ("Tint", tint)):
+            gl.inputs[k].default_value = v
+        ng.links.new(last, gl.inputs["Image"])
+        last = gl.outputs["Image"]
     out = ng.nodes.new("NodeGroupOutput")
-    gl.location, out.location = (300, 0), (600, 0)
-    gl.inputs["Type"].default_value = "Bloom"
-    gl.inputs["Threshold"].default_value = .8
-    gl.inputs["Strength"].default_value = .6
-    gl.inputs["Size"].default_value = .4
-    ng.links.new(rl.outputs["Image"], gl.inputs["Image"])
-    ng.links.new(gl.outputs["Image"], out.inputs[0])
+    out.location = (850, 0)
+    ng.links.new(last, out.inputs[0])
     sc.compositing_node_group = ng
 
 
@@ -771,6 +847,7 @@ def main():
                               use_selection=True, export_apply=False)
 
     marks = anger_marks(char, arm)
+    sparks(char, arm, mats[1])
     stance(arm)
     expression(face, "Relaxed")
     world = studio(stage, char)
